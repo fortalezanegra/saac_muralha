@@ -1,0 +1,139 @@
+/*####################################################################################################################
+#########################     S C R I P T   D A T A B A S E   S A A C   M U R A L H A        #########################
+####################################################################################################################*/
+
+/* Criando Banco de Dados */
+CREATE DATABASE IF NOT EXISTS saac_security
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+/* Selecionando Banco */
+USE saac_security;
+
+/*========================================================*/
+/*                   TABLE ENTITY USER                    */
+/*========================================================*/
+-- unityId referencia a unidade do módulo SECRETARIA (banco/serviço externo).
+-- Sem FK física aqui pois não há acesso direto ao schema da secretaria.
+-- Integridade garantida pela aplicação (validação via API/serviço da secretaria).
+CREATE TABLE EntityUser(
+  userId BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(150) NOT NULL,
+  email VARCHAR(150) NOT NULL,
+  password VARCHAR(255) NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  unityId BIGINT NOT NULL,
+
+  -- Controle de conta (UserDetails do Spring Security)
+  accountNonExpired BOOLEAN NOT NULL DEFAULT TRUE,
+  accountNonLocked BOOLEAN NOT NULL DEFAULT TRUE,
+  credentialsNonExpired BOOLEAN NOT NULL DEFAULT TRUE,
+
+  -- Proteção contra brute-force
+  failedLoginAttempts INT NOT NULL DEFAULT 0,
+  lockedUntil DATETIME DEFAULT NULL,
+
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  deletedAt DATETIME DEFAULT NULL,
+  modifiedBy BIGINT DEFAULT NULL,
+
+  CONSTRAINT uk_users_emails UNIQUE (email),
+  INDEX idx_usuarios_unidade (unityId)
+
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+/* Tabela EntityUser substitui a antiga "User" (palavra reservada no MySQL) */
+
+/*========================================================*/
+/*                  TABLE PERMISSION                      */
+/*========================================================*/
+-- code segue convenção: PERMISSION_<RECURSO>_<ACAO>
+-- O escopo efetivo (GLOBAL/LOCAL) vem do grupo ao qual o usuário está vinculado
+-- e é concatenado no Java ao montar as authorities do Spring Security.
+
+CREATE TABLE Permission (
+    permissionId INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(100) NOT NULL UNIQUE,
+    description VARCHAR(255),
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updatedAt DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+/*========================================================*/
+/*                  TABLE ENTITY GROUP                    */
+/*  (nome escolhido para evitar palavras reservadas do     */
+/*   MySQL: GROUP, GROUPS, GROUPING são todas reservadas)  */
+/*========================================================*/
+CREATE TABLE EntityGroup (
+    groupId INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    code VARCHAR(100) NOT NULL UNIQUE,
+    scopeType ENUM('GLOBAL', 'LOCAL') NOT NULL,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updatedAt DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+/*========================================================*/
+/*                 TABLE GROUP PERMISSION                 */
+/*========================================================*/
+CREATE TABLE GroupPermission (
+    groupId INT NOT NULL,
+    permissionId INT NOT NULL,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (groupId, permissionId),
+    FOREIGN KEY (groupId) REFERENCES EntityGroup(groupId),
+    FOREIGN KEY (permissionId) REFERENCES Permission(permissionId),
+    INDEX idx_group_permission_permission (permissionId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+/*========================================================*/
+/*                 TABLE GROUP SUBGROUP                   */
+/*========================================================*/
+-- Relação de herança: um grupo PAI herda todas as permissões dos grupos FILHOS.
+-- Um filho só pode ter UM pai (floresta de árvores).
+
+CREATE TABLE GroupSubgroup (
+    parentGroupId INT NOT NULL,
+    childGroupId INT NOT NULL,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (parentGroupId, childGroupId),
+    UNIQUE INDEX idx_group_subgroup_unique_child (childGroupId),
+    FOREIGN KEY (parentGroupId) REFERENCES EntityGroup(groupId),
+    FOREIGN KEY (childGroupId) REFERENCES EntityGroup(groupId),
+    CONSTRAINT chk_group_subgroup_no_self CHECK (parentGroupId <> childGroupId),
+    INDEX idx_group_subgroup_child (childGroupId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+/*========================================================*/
+/*                      TABLE USER GROUP                  */
+/*========================================================*/
+CREATE TABLE UserGroup (
+    userId BIGINT NOT NULL,
+    groupId INT NOT NULL,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (userId, groupId),
+    FOREIGN KEY (userId) REFERENCES EntityUser(userId),
+    FOREIGN KEY (groupId) REFERENCES EntityGroup(groupId),
+    INDEX idx_user_group_group (groupId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+/*========================================================*/
+/*               TABLE REFRESH TOKEN                      */
+/*========================================================*/
+CREATE TABLE RefreshToken (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    token VARCHAR(500) NOT NULL UNIQUE,
+    userId BIGINT NOT NULL,
+    expiresOn DATETIME NOT NULL,
+    revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deletedAt DATETIME DEFAULT NULL,
+    CONSTRAINT fk_refreshtoken_user FOREIGN KEY (userId) REFERENCES EntityUser(userId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_refresh_token_user ON RefreshToken(userId);
+
+
