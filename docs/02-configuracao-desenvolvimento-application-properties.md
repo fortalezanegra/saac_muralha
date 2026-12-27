@@ -27,13 +27,10 @@ spring.datasource.url=jdbc:mariadb://${DB_SERVER}/${DB_NAME}?sslMode=disable
 spring.datasource.username=${DB_USERNAME}
 spring.datasource.password=${DB_PASSWORD}
 spring.datasource.driver-class-name=org.mariadb.jdbc.Driver
-spring.flyway.baseline-on-migrate=true
 
 # JWT
 jwt.private-key-path=${JWT_PRIVATE_KEY_PATH:keys/private.pem}
 jwt.public-key-path=${JWT_PUBLIC_KEY_PATH:keys/public.pem}
-jwt.expiration-ms=${JWT_EXPIRATION_MS:900000}
-jwt.refresh-token.expiration-days=7
 
 # JPA
 spring.jpa.hibernate.ddl-auto=validate
@@ -55,26 +52,35 @@ spring.web.error.include-stacktrace=${ERROR_INCLUDE_STACKTRACE:never}
 
 # CORS
 cors.allowed-origins=${CORS_ALLOWED_ORIGINS:https://localhost:4200}
+
+app.frontend-url=${APP_FRONTEND_URL:https://localhost:4200}
+auth.access-token-ttl=${AUTH_ACCESS_TOKEN_TTL:PT15M}
+
 ```
 
 ## 2. `.env.example` (versionado, sem senhas)
 
 ```properties
+# Modelo: copie para .env. NUNCA versione senhas reais.
 SERVER_ADDRESS=0.0.0.0
 SERVER_PORT=8084
+SSL_CERTIFICATE_PATH=keys/tls/server.crt
+SSL_CERTIFICATE_KEY_PATH=keys/tls/server.key
 AUTH_ISSUER_URL=https://10.0.0.76:8084
-
-DB_SERVER=localhost:3306
-DB_NAME=nome_do_banco
-DB_USERNAME=usuario
+APP_FRONTEND_URL=http://localhost:4200
+DB_SERVER=10.0.1.10:3306
+DB_NAME=saac_auth
+DB_USERNAME=
 DB_PASSWORD=
-
-CORS_ALLOWED_ORIGINS=https://localhost:4200
-
-# Erros: somente em desenvolvimento
+JWT_PRIVATE_KEY_PATH=keys/private.pem
+JWT_PUBLIC_KEY_PATH=keys/public.pem
+CORS_ALLOWED_ORIGINS=http://localhost:4200
+# Somente desenvolvimento
 ERROR_INCLUDE_MESSAGE=always
 ERROR_INCLUDE_BINDING_ERRORS=always
 ERROR_INCLUDE_STACKTRACE=on_param
+DEV_USER_PASSWORD=
+
 ```
 
 Copie as variáveis para o `.env` (ignorado pelo Git), com os valores reais e sem aspas.

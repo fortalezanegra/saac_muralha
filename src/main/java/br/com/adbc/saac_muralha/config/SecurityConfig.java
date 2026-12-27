@@ -11,6 +11,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
@@ -18,7 +19,6 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
-import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
@@ -31,11 +31,6 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
-
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
-
 
 @Configuration
 public class SecurityConfig {
@@ -63,25 +58,30 @@ public class SecurityConfig {
     SecurityFilterChain defaultChain(HttpSecurity http) throws Exception {
         http
                 .cors(Customizer.withDefaults())
-                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/error", "/favicon.ico").permitAll()
+                        .anyRequest().authenticated())
                 .formLogin(Customizer.withDefaults());
         return http.build();
     }
 
+
     @Bean
     RegisteredClientRepository registeredClientRepository(
-            @Value("${jwt.expiration-ms}") long expirationMs) {
+            @Value("${auth.access-token-ttl:PT15M}") Duration accessTokenTtl,
+            @Value("${app.frontend-url:https://127.0.0.1:4200}") String frontendUrl) {
 
         RegisteredClient frontend = RegisteredClient.withId(UUID.randomUUID().toString())
                 .clientId("saac-frontend")
                 .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-                .redirectUri("https://localhost:4200/callback")
+                .redirectUri(frontendUrl + "/callback")
+                .postLogoutRedirectUri(frontendUrl)
                 .scope(OidcScopes.OPENID)
                 .scope(OidcScopes.PROFILE)
                 .clientSettings(ClientSettings.builder().requireProofKey(true).build())
                 .tokenSettings(TokenSettings.builder()
-                        .accessTokenTimeToLive(Duration.ofMillis(expirationMs))
+                        .accessTokenTimeToLive(accessTokenTtl)
                         .build())
                 .build();
 
@@ -111,14 +111,4 @@ public class SecurityConfig {
         source.registerCorsConfiguration("/**", cors);
         return source;
     }
-
-    @Bean
-    UserDetailsService userDetailsService(@Value("${DEV_USER_PASSWORD}") String password) {
-        return new InMemoryUserDetailsManager(
-                User.withUsername("user")
-                        .password("{noop}" + password) // somente para teste
-                        .roles("USER")
-                        .build());
-    }
-
 }

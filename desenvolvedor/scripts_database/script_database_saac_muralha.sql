@@ -120,20 +120,5 @@ CREATE TABLE UserGroup (
     INDEX idx_user_group_group (groupId)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-/*========================================================*/
-/*               TABLE REFRESH TOKEN                      */
-/*========================================================*/
-CREATE TABLE RefreshToken (
-    id BIGINT PRIMARY KEY AUTO_INCREMENT,
-    token VARCHAR(500) NOT NULL UNIQUE,
-    userId BIGINT NOT NULL,
-    expiresOn DATETIME NOT NULL,
-    revoked BOOLEAN NOT NULL DEFAULT FALSE,
-    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deletedAt DATETIME DEFAULT NULL,
-    CONSTRAINT fk_refreshtoken_user FOREIGN KEY (userId) REFERENCES EntityUser(userId)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE INDEX idx_refresh_token_user ON RefreshToken(userId);
 
 

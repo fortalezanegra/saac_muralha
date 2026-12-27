@@ -1,46 +1,70 @@
 # Obtenção de token (Authorization Code + PKCE)
 
 ## Objetivo
-Testar de ponta a ponta o login e a emissão de tokens do `saac_muralha`, sem frontend.
+Testar o login e a emissão de tokens sem frontend.
 
-**Script:** `scripts/obter-token.ps1`
+## Script: `scripts/obter-token.ps1`
+
+```powershell
+$ErrorActionPreference = "Stop"
+
+$issuer   = "https://10.0.0.76:8084"
+$clientId = "saac-frontend"
+$redirect = "http://localhost:4200/callback"   # igual a APP_FRONTEND_URL + /callback
+$ca       = Join-Path $PSScriptRoot "..\keys\tls\ca.crt"
+
+function ConvertTo-Base64Url([byte[]]$bytes) {
+    [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+}
+function New-RandomValue {
+    $bytes = New-Object byte[] 32
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    ConvertTo-Base64Url $bytes
+}
+
+$verifier  = New-RandomValue
+$state     = New-RandomValue
+$sha       = [Security.Cryptography.SHA256]::Create()
+$challenge = ConvertTo-Base64Url $sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))
+
+$url = "$issuer/oauth2/authorize?response_type=code&client_id=$clientId" +
+       "&redirect_uri=$([uri]::EscapeDataString($redirect))" +
+       "&scope=openid%20profile&state=$state" +
+       "&code_challenge=$challenge&code_challenge_method=S256"
+Start-Process $url
+
+$callback = Read-Host "Cole a URL completa do callback"
+if ($callback -notmatch "[?&]state=$state(&|$)") { throw "state não confere" }
+if ($callback -notmatch "[?&]code=([^&]+)") { throw "code não encontrado" }
+$code = $Matches[1]
+
+curl.exe -s --ssl-no-revoke --cacert $ca "$issuer/oauth2/token" `
+    --data-urlencode "grant_type=authorization_code" `
+    --data-urlencode "client_id=$clientId" `
+    --data-urlencode "code=$code" `
+    --data-urlencode "redirect_uri=$redirect" `
+    --data-urlencode "code_verifier=$verifier"
+```
 
 ## Execução
-Com a aplicação rodando, na raiz do projeto:
-
+Com a aplicação rodando:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\obter-token.ps1
 ```
-
-1. Entre com o usuário de teste.
-2. O navegador vai para `https://localhost:4200/callback?code=...`. `ERR_CONNECTION_REFUSED` é esperado sem o frontend.
-3. Cole no terminal o valor de `code` (vale 5 minutos, uso único).
-
-## Funcionamento do script
-
-| Etapa | Função |
-|---|---|
-| `$verifier` | Segredo aleatório de 32 bytes em Base64URL, criado a cada execução. |
-| `$challenge` | Hash SHA-256 do `verifier`, enviado na autorização. |
-| `Start-Process` | Abre `/oauth2/authorize` no navegador. |
-| `Read-Host` | Recebe o código de autorização. |
-| `curl.exe ... /oauth2/token` | Troca o código e o `verifier` pelos tokens. |
-
-O servidor só entrega o token se o hash do `verifier` for igual ao `challenge`. Assim, um código interceptado não basta.
+1. Entre com o usuário `user`.
+2. `ERR_CONNECTION_REFUSED` no callback é esperado sem o frontend.
+3. Copie a URL completa da barra de endereço e cole no terminal (o código vale 5 minutos, uso único).
 
 ## Resposta
 
 | Campo | Significado |
 |---|---|
-| `access_token` | JWT usado para acessar APIs. |
-| `id_token` | JWT com a identidade do usuário (OpenID Connect). |
-| `token_type` | `Bearer`: enviado em `Authorization: Bearer <token>`. |
-| `scope` | Permissões concedidas: `openid profile`. |
-| `expires_in` | Validade restante do `access_token`, em segundos (cerca de 15 min). |
-
-## Principais claims do `access_token`
-`sub` (usuário), `aud` (cliente), `iss` (emissor), `scope`, `iat` (emissão), `nbf` (válido a partir de), `exp` (expiração) e `jti` (ID único). O cabeçalho traz `alg: RS256` e o `kid` da chave.
+| `access_token` | JWT para acessar APIs |
+| `id_token` | Identidade do usuário (OIDC) |
+| `token_type` | `Bearer` |
+| `scope` | `openid profile` |
+| `expires_in` | Validade restante, em segundos |
 
 ## Cuidados
-- `curl -k` ignora a validação do certificado: somente para testes.
-- Nunca salvar tokens ou senhas em arquivos versionados.
+- O PKCE impede o uso de um código interceptado sem o `verifier`.
+- Nunca salve tokens ou senhas em arquivos versionados.
